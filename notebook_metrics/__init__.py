@@ -37,8 +37,8 @@ def _load_jupyter_server_extension(app):
     override_path = environ.get(f"{py_package.upper()}_OVERRIDE")
     if override_path:
         try:
-            with Path.open(override_path) as override_file:
-              page_config = app.web_app.settings.get("page_config_data")
-              page_config[py_package] = json.dumps(yaml.loads(override_file))
+            with Path(override_path).open(encoding="utf-8") as override_file:
+                page_config = app.web_app.settings.get("page_config_data")
+                page_config[py_package] = json.dumps(yaml.loads(override_file))
         except:
             app.log.warning(f"{py_package} failed to load: {override_path}")
