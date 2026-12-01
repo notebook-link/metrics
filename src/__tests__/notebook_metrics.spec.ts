@@ -6,8 +6,10 @@ import { Signal } from '@lumino/signaling';
 import { Widget } from '@lumino/widgets';
 import { CommandExecuted } from '../emissions/command-executed';
 import { CurrentChanged } from '../emissions/current-changed';
-import { JupyterError } from '../emissions/jupyter-error';
+import { NotebookKernelExecuted } from '../emissions/notebook-kernel-executed';
 import { IMetrics } from '../metrics';
+
+jest.mock('@jupyterlab/cells', () => ({ CodeCell: class {} }));
 
 jest.mock('@jupyterlab/notebook', () => {
   const { Signal } = jest.requireActual(
@@ -15,7 +17,11 @@ jest.mock('@jupyterlab/notebook', () => {
   ) as typeof import('@lumino/signaling');
   return {
     NotebookActions: {
+      executionScheduled: new Signal({}),
       executed: new Signal({})
+    },
+    NotebookPanel: class {
+      constructor(readonly context: unknown) {}
     }
   };
 });
@@ -24,25 +30,22 @@ const { dispatcher } = jest.requireActual(
   '../plugins'
 ) as typeof import('../plugins');
 
-const { NotebookActions } = jest.requireMock('@jupyterlab/notebook') as {
+const { CodeCell } = jest.requireMock('@jupyterlab/cells') as {
+  CodeCell: new () => object;
+};
+
+const { NotebookActions, NotebookPanel } = jest.requireMock(
+  '@jupyterlab/notebook'
+) as {
+  NotebookPanel: new (context: unknown) => unknown;
   NotebookActions: {
+    executionScheduled: Signal<unknown, { notebook: unknown; cell: unknown }>;
     executed: Signal<
       unknown,
-      {
-        notebook: unknown;
-        cell: unknown;
-        success: boolean;
-        error?: {
-          errorName: string;
-          errorValue: string;
-          traceback: string[];
-        } | null;
-      }
+      { notebook: unknown; cell: unknown; success: boolean }
     >;
   };
 };
-
-const executed = NotebookActions.executed;
 
 const flush = async (count = 5) => {
   for (let index = 0; index < count; index++) {
@@ -168,74 +171,99 @@ describe('notebook-metrics', () => {
     expect(emitted).toHaveLength(1);
   });
 
-  it('broadcasts notebook execution failures as jupyter errors', () => {
+  it('broadcasts notebook kernel executions as schema events', async () => {
     const emitted: JupyterEvent.Request[] = [];
-    const traceback = [
-      'Traceback (most recent call last):',
-      "NameError: name 'foo' is not defined"
-    ];
-
-    const registration = JupyterError.broadcast({
+    const registration = NotebookKernelExecuted.broadcast({
       emit: async event => void emitted.push(event)
     });
 
-    executed.emit({
-      notebook: {},
-      cell: {},
-      success: true,
-      error: null
-    });
-    executed.emit({
+    const context = {
+      path: 'drive:examples/Untitled.ipynb',
+      localPath: 'examples/Untitled.ipynb',
+      model: { metadata: { course: { name: 'metrics' } } }
+    };
+    const notebook = { id: 'id345', parent: new NotebookPanel(context) };
+    const model = {
+      type: 'code',
+      executionCount: null,
+      id: '32',
+      metadata: { editable: false }
+    };
+    const outputArea: { future?: { done: Promise<{ content: unknown }> } } = {};
+    const cell = Object.assign(new CodeCell(), { model, outputArea });
+    const execution = { notebook, cell };
+    const { executed, executionScheduled } = NotebookActions;
+    const run = (content: { status: string }) => {
+      executionScheduled.emit(execution);
+      outputArea.future = { done: Promise.resolve({ content }) };
+      executed.emit({ ...execution, success: content.status === 'ok' });
+    };
+    const ok = { status: 'ok', execution_count: null };
+    const error = {
+      status: 'error',
+      ename: 'NameError',
+      evalue: "name 'foo' is not defined",
+      traceback: ['Traceback']
+    };
+
+    // An empty run can inherit a future that predates the subscription.
+    outputArea.future = { done: Promise.resolve({ content: ok }) };
+    executionScheduled.emit(execution);
+    executed.emit({ ...execution, success: true });
+    run(ok);
+    run(error);
+    run({ status: 'aborted' });
+    await flush();
+
+    const metrics = {
+      cell: { id: model.id, metadata: model.metadata },
       notebook: {
-        id: 'id345',
-        parent: {
-          title: {
-            caption: "Name: 'Untitled.ipynb'\nPath: 'home/Untitled.ipynb'"
-          }
-        }
-      },
-      cell: {
-        model: {
-          id: '32',
-          metadata: { editable: 'false' }
-        }
-      },
-      success: false,
-      error: {
-        errorName: 'NameError',
-        errorValue: "name 'foo' is not defined",
-        traceback
+        id: notebook.id,
+        filename: 'Untitled.ipynb',
+        filepath: context.path,
+        metadata: context.model.metadata
       }
-    });
+    };
+    expect(emitted.map(event => event.data.metrics)).toEqual([
+      { ...metrics, success: true },
+      {
+        ...metrics,
+        success: false,
+        output_type: 'error',
+        ename: error.ename,
+        evalue: error.evalue,
+        traceback: error.traceback
+      }
+    ]);
+    for (const event of emitted) {
+      expect(event).toMatchObject({
+        data: {
+          level: { anonymous: false, sensitivity: 'high' },
+          timestamp: expect.any(String)
+        },
+        schema_id:
+          'https://schema.notebook.link/metrics/notebook-kernel-executed/v1',
+        version: '1'
+      });
+    }
 
-    expect(emitted).toHaveLength(1);
-    expect(emitted[0]).toMatchObject({
-      data: {
-        level: { anonymous: false, sensitivity: 'high' },
-        metrics: {
-          output_type: 'error',
-          ename: 'NameError',
-          evalue: "name 'foo' is not defined",
-          traceback
-        }
-      },
-      schema_id: JupyterError.SCHEMA,
-      version: JupyterError.VERSION
-    });
-
-    registration.dispose();
+    // An empty rerun still has the previous run's future.
+    run(ok);
+    executionScheduled.emit(execution);
+    executed.emit({ ...execution, success: true });
     executed.emit({
-      notebook: {},
-      cell: {},
-      success: false,
-      error: {
-        errorName: 'NameError',
-        errorValue: 'second failure',
-        traceback: ['Traceback']
-      }
+      notebook,
+      cell: { model: { type: 'markdown' } },
+      success: true
     });
+    await flush();
+    expect(emitted).toHaveLength(3);
 
-    expect(emitted).toHaveLength(1);
+    run(ok);
+    registration.dispose();
+    run(ok);
+    await flush();
+    expect(emitted).toHaveLength(3);
   });
 
   it('ignores null current-changed notifications', () => {

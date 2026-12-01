@@ -1,10 +1,14 @@
 import asyncio
 from datetime import datetime, timezone
 
+import pytest
+from jsonschema import ValidationError
+
 from notebook_metrics import schemas
 
 
 COMMAND_EXECUTED = "https://schema.notebook.link/metrics/command-executed/v1"
+NOTEBOOK_KERNEL_EXECUTED = "https://schema.notebook.link/metrics/notebook-kernel-executed/v1"
 
 
 async def _wait(predicate, timeout=1):
@@ -20,6 +24,30 @@ async def test_registers_metric_schemas(jp_serverapp):
     }
 
     assert expected.issubset(set(jp_serverapp.event_logger.schemas.schema_ids))
+
+
+@pytest.mark.parametrize(
+    "outcome", [{"success": False}, {"success": True, "output_type": "error"}]
+)
+def test_rejects_inconsistent_execution_outcomes(jp_serverapp, outcome):
+    schema = jp_serverapp.event_logger.schemas.get(NOTEBOOK_KERNEL_EXECUTED)
+    with pytest.raises(ValidationError):
+        schema.validate(
+            {
+                "level": {"anonymous": False, "sensitivity": "high"},
+                "metrics": {
+                    **outcome,
+                    "cell": {"id": "32", "metadata": {}},
+                    "notebook": {
+                        "id": "345",
+                        "filename": "a.ipynb",
+                        "filepath": "a.ipynb",
+                        "metadata": {},
+                    },
+                },
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
 
 async def test_backend_listeners_can_collect_metrics(jp_serverapp):

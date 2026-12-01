@@ -1,7 +1,8 @@
 import { JupyterFrontEnd } from '@jupyterlab/application';
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
 import { FocusTracker, Widget } from '@lumino/widgets';
-import { IMetrics } from '..';
+import type { IMetrics } from '../metrics';
+import { SCHEMA_ROOT } from '../schema';
 
 /**
  * The current changed metrics type.
@@ -20,7 +21,7 @@ export namespace CurrentChanged {
   /**
    * The event schema URL.
    */
-  export const SCHEMA = `https://schema.notebook.link/metrics/current-changed/v${VERSION}`;
+  export const SCHEMA = `${SCHEMA_ROOT}/current-changed/v${VERSION}`;
 
   /**
    * Listens for (shell) current changed signals and broadcasts them.

@@ -1,5 +1,6 @@
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
-import { IMetrics } from '..';
+import type { IMetrics } from '../metrics';
+import { SCHEMA_ROOT } from '../schema';
 
 /**
  * The runtime error metrics type.
@@ -18,7 +19,7 @@ export namespace RuntimeError {
   /**
    * The event schema URL.
    */
-  export const SCHEMA = `https://schema.notebook.link/metrics/runtime-error/v${VERSION}`;
+  export const SCHEMA = `${SCHEMA_ROOT}/runtime-error/v${VERSION}`;
 
   /**
    * Listens for window error/unhandledrejection events and broadcasts them.
