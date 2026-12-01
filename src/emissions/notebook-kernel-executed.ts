@@ -65,9 +65,15 @@ export namespace NotebookKernelExecuted {
    */
   export function broadcast(emitter: IMetrics.Event.Emitter): IDisposable {
     const seen = new WeakSet<CodeCell['outputArea']['future']>();
+    const pending = new WeakSet<CodeCell>();
     const scheduled = (_: unknown, { cell }: Execution) => {
-      if (cell instanceof CodeCell && cell.outputArea.future) {
-        // An empty cell keeps the future from its previous run.
+      if (!(cell instanceof CodeCell) || pending.has(cell)) {
+        return;
+      }
+      // Only skip the future that predates this run. An empty rerun can
+      // keep this run's future while it is still waiting for a reply.
+      pending.add(cell);
+      if (cell.outputArea.future) {
         seen.add(cell.outputArea.future);
       }
     };
@@ -76,6 +82,7 @@ export namespace NotebookKernelExecuted {
       if (!(cell instanceof CodeCell) || !(panel instanceof NotebookPanel)) {
         return;
       }
+      pending.delete(cell);
       const { future } = cell.outputArea;
       if (!future || seen.has(future)) {
         return;

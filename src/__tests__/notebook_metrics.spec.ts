@@ -2,6 +2,7 @@ import { PageConfig } from '@jupyterlab/coreutils';
 import { Event as JupyterEvent } from '@jupyterlab/services';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
 import { CommandRegistry } from '@lumino/commands';
+import { PromiseDelegate } from '@lumino/coreutils';
 import { Signal } from '@lumino/signaling';
 import { Widget } from '@lumino/widgets';
 import { CommandExecuted } from '../emissions/command-executed';
@@ -264,6 +265,54 @@ describe('notebook-metrics', () => {
     run(ok);
     await flush();
     expect(emitted).toHaveLength(3);
+  });
+
+  it('broadcasts the pending kernel reply once after an empty rerun', async () => {
+    const emitted: JupyterEvent.Request[] = [];
+    const registration = NotebookKernelExecuted.broadcast({
+      emit: async event => void emitted.push(event)
+    });
+    const notebook = {
+      id: 'notebook',
+      parent: new NotebookPanel({
+        path: 'a.ipynb',
+        localPath: 'a.ipynb',
+        model: { metadata: {} }
+      })
+    };
+    const content = {
+      status: 'error',
+      ename: 'ValueError',
+      evalue: 'original run',
+      traceback: []
+    };
+    const reply = new PromiseDelegate<{ content: typeof content }>();
+    const outputArea: { future?: { done: typeof reply.promise } } = {};
+    const cell = Object.assign(new CodeCell(), {
+      model: { id: '32', metadata: {} },
+      outputArea
+    });
+    const execution = { cell, notebook };
+    const { executionScheduled, executed } = NotebookActions;
+
+    try {
+      executionScheduled.emit(execution);
+      outputArea.future = { done: reply.promise };
+      // The empty rerun completes while the original request is pending.
+      executionScheduled.emit(execution);
+      executed.emit({ ...execution, success: true });
+      await flush();
+      expect(emitted).toHaveLength(0);
+
+      reply.resolve({ content });
+      executed.emit({ ...execution, success: false });
+      await flush();
+      expect(emitted.map(event => event.data.metrics)).toMatchObject([
+        { success: false, evalue: content.evalue }
+      ]);
+    } finally {
+      registration.dispose();
+    }
   });
 
   it('ignores null current-changed notifications', () => {
