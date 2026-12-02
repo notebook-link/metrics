@@ -5,7 +5,6 @@ import { CommandExecuted as CE_IMPORT } from './emissions/command-executed';
 import { CurrentChanged as CC_IMPORT } from './emissions/current-changed';
 import { NotebookKernelExecuted as NKE_IMPORT } from './emissions/notebook-kernel-executed';
 import { RuntimeError as RE_IMPORT } from './emissions/runtime-error';
-import { SCHEMA_ROOT } from './schema';
 
 /**
  * The namespace for the metrics extension.
@@ -111,9 +110,4 @@ export namespace IMetrics {
     disabled: boolean;
     excluded: { [schema: string]: boolean };
   };
-
-  /**
-   * Schema URL host and root path for the metrics plugin.
-   */
-  export const ROOT = SCHEMA_ROOT;
 }
