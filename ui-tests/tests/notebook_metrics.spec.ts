@@ -9,7 +9,8 @@ test.use({ autoGoto: false });
 
 const COMMAND_EXECUTED =
   'https://schema.notebook.link/metrics/command-executed/v1';
-const JUPYTER_ERROR = 'https://schema.notebook.link/metrics/jupyter-error/v1';
+const NOTEBOOK_KERNEL_EXECUTED =
+  'https://schema.notebook.link/metrics/notebook-kernel-executed/v1';
 const RUNTIME_ERROR = 'https://schema.notebook.link/metrics/runtime-error/v1';
 
 const clearEvents = async (request: APIRequestContext) => {
@@ -67,33 +68,50 @@ test('should collect command executed metrics on the backend', async ({
     .toBe(command);
 });
 
-test('should collect notebook execution errors on the backend', async ({
+test('should collect notebook kernel executions on the backend', async ({
   page,
-  request
+  request,
+  tmpPath
 }) => {
   const ename = 'ValueError';
   const evalue = 'metrics ui test notebook error';
 
-  await page.goto();
-  await page.notebook.createNew();
-  await page.notebook.setCell(0, 'code', `raise ValueError('${evalue}')`);
+  await page.goto(`tree/${tmpPath}`);
+  const filename = await page.notebook.createNew(undefined, {
+    kernel: 'python3'
+  });
+  const notebook = {
+    filename,
+    filepath: `${tmpPath}/${filename}`,
+    metadata: { kernelspec: { name: 'python3' } }
+  };
   await clearEvents(request);
-  await page.notebook.runCell(0, true);
+  await page.notebook.setCell(0, 'code', '1 + 1');
+  await page.notebook.addCell('code', `raise ValueError('${evalue}')`);
+  await page.notebook.addCell('code', '2 + 2');
+  const skipped = await page.evaluate(async () => {
+    const app = (window as any).jupyterapp;
+    const panel = app.shell.currentWidget;
+    await panel.sessionContext.ready;
+    await app.commands.execute('notebook:run-all-cells');
+    const reply = await panel.content.widgets[2].outputArea.future.done;
+    return reply.content.status;
+  });
+  expect(['abort', 'aborted']).toContain(skipped);
+  await page.notebook.runCell(2, true);
 
   await expect
     .poll(async () => {
       const { events } = await readEvents(request);
-      const match = events.find(
-        event =>
-          event.schema_id === JUPYTER_ERROR &&
-          event.data.metrics?.ename === ename &&
-          event.data.metrics?.evalue === evalue
-      );
-      return match
-        ? `${match.data.metrics?.ename}:${match.data.metrics?.evalue}`
-        : null;
+      return events
+        .filter(event => event.schema_id === NOTEBOOK_KERNEL_EXECUTED)
+        .map(event => event.data.metrics);
     })
-    .toBe(`${ename}:${evalue}`);
+    .toMatchObject([
+      { success: true, notebook },
+      { success: false, notebook, output_type: 'error', ename, evalue },
+      { success: true, notebook }
+    ]);
 });
 
 test('should collect runtime error metrics on the backend', async ({

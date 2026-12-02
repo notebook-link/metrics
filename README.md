@@ -15,7 +15,7 @@ The Jupyter server extension, `notebook_metrics` registers event schemas for fou
 
 1. `CommandExecuted` events (`anonymous`: `false`, `sensitivity`: `"high"`), which are emitted every time the command registry executes a command
 2. `CurrentChanged` events (`anonymous`: `false`, `sensitivity`: `"high"`), which are emitted every time a non-`null` new value is emitted by the application shell's `currentChanged` signal
-3. `JupyterError` events (`anonymous`: `false`, `sensitivity`: `"high"`), which are emitted every time notebook cell execution fails with a Jupyter error
+3. `NotebookKernelExecuted` events (`anonymous`: `false`, `sensitivity`: `"high"`), which are emitted when the kernel replies `ok` or `error` to a notebook code cell execution. Both outcomes include the notebook path, notebook metadata, cell ID, and cell metadata. Errors also include the exception name, value, and traceback.
 4. `RuntimeError` events (`anonymous`: `false`, `sensitivity`: `"high"`), which are emitted every time an `error` or `unhandledpromiserejection` listener on the application `window` is invoked
 
 ### JupyterLab/JupyterLite dispatcher extension
@@ -50,12 +50,13 @@ const collector: JupyterFrontEndPlugin<IMetrics.ICollector> = {
 ### JupyterLab/JupyterLite broadcasts extension
 
 This frontend extension registers the four metrics event types that ship with this package.
+In JupyterLab, each broadcast sends an event to Jupyter Server before the dispatcher applies its filters.
+Notebook and cell metadata are sent in full on each execution. Their size and the number of cells run determine the traffic.
 
 ### Configuration
 
-This plugin can be configured in two ways to allow a user to disable or limit
-emissions: the JupyterLab user settings system or using the JupyterLab
-`PageConfig` object.
+The dispatcher can limit forwarding to the frontend collector through the
+JupyterLab user settings system or the JupyterLab `PageConfig` object.
 
 There are several ways to populate `PageConfig`, (which is an object literal
 loaded in the HTML page that hosts JupyterLab). As a convenience for JupyterLab
@@ -74,7 +75,7 @@ disabled: false
 excluded:
   'https://schema.notebook.link/metrics/command-executed/v1': false
   'https://schema.notebook.link/metrics/current-changed/v1': false
-  'https://schema.notebook.link/metrics/jupyter-error/v1': false
+  'https://schema.notebook.link/metrics/notebook-kernel-executed/v1': false
   'https://schema.notebook.link/metrics/runtime-error/v1': false
 sensitivity: high
 ```

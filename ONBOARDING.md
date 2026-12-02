@@ -9,10 +9,8 @@ If you are new to the project, the most important thing to know is this:
 2. The default frontend collector is a no-op.
 3. The dispatcher settings default to a state that blocks the built-in events.
 
-To see useful metrics, you need two things at the same time:
-
-1. Emissions enabled.
-2. A consumer for those emissions.
+To see metrics in a frontend collector, enable forwarding and supply a collector.
+A Jupyter Server listener can receive broadcasts with the default dispatcher settings.
 
 For JupyterLab, the consumer can live in the frontend as a custom collector
 plugin, or on the backend as a Jupyter Server event listener. For JupyterLite,
@@ -54,10 +52,13 @@ The package emits four schema'd events.
    Fired when the JupyterLab command registry executes a command.
 2. `https://schema.notebook.link/metrics/current-changed/v1`
    Fired when the shell emits a non-null `currentChanged` value.
-3. `https://schema.notebook.link/metrics/jupyter-error/v1`
-   Fired when notebook cell execution fails with a Jupyter error.
+3. `https://schema.notebook.link/metrics/notebook-kernel-executed/v1`
+   Fired for an `ok` or `error` kernel reply to a notebook code cell execution.
 4. `https://schema.notebook.link/metrics/runtime-error/v1`
    Fired for window-level `error` and `unhandledpromiserejection` events.
+
+Collectors, listeners, and exclusions use the full schema URL. A listener
+that collects only execution failures can check for `metrics.success === false`.
 
 Today, all four built-in events are marked the same way:
 
@@ -82,10 +83,10 @@ python -m pip install notebook-metrics
 Use `notebook-metrics` for installation, but `notebook_metrics` for Python
 imports and the server extension name.
 
-### 2. Enable Emissions
+### 2. Enable Frontend Forwarding
 
-You can enable emissions either through JupyterLab user settings or through a
-server-side page-config override.
+For a frontend collector, enable forwarding through JupyterLab user settings or
+a server-side page-config override. Server listeners can skip this step.
 
 For first-time evaluation, the override file is the clearest option because it
 is explicit and wins over user settings.
@@ -98,7 +99,7 @@ disabled: false
 excluded:
   'https://schema.notebook.link/metrics/command-executed/v1': false
   'https://schema.notebook.link/metrics/current-changed/v1': false
-  'https://schema.notebook.link/metrics/jupyter-error/v1': false
+  'https://schema.notebook.link/metrics/notebook-kernel-executed/v1': false
   'https://schema.notebook.link/metrics/runtime-error/v1': false
 sensitivity: high
 ```
@@ -114,10 +115,7 @@ Why this exact file matters:
 
 ### 3. Choose A Consumer Path
 
-At this point the package is allowed to emit, but you still need something to
-observe or store the events.
-
-Choose one of these paths:
+Choose a consumer to observe or store the events:
 
 1. If you want browser-side handling, add a custom frontend collector plugin.
 2. If you want server-side handling, add a Jupyter Server listener.
@@ -226,7 +224,7 @@ Good first smoke test:
 
 1. Enable `notebook_metrics`.
 2. Enable your listener extension.
-3. Start JupyterLab with the permissive override.
+3. Start JupyterLab.
 4. Trigger a known event, such as a theme change.
 5. Confirm your server logs or sink receive the matching schema URL.
 

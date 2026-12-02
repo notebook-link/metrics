@@ -4,7 +4,7 @@ import type { Event as JupyterEvent } from '@jupyterlab/services';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
 import { PromiseDelegate } from '@lumino/coreutils';
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
-import { IMetrics } from '.';
+import { IMetrics } from './metrics';
 
 export const broadcasts: JupyterFrontEndPlugin<void> = {
   id: 'notebook-metrics:broadcasts',
@@ -17,8 +17,8 @@ export const broadcasts: JupyterFrontEndPlugin<void> = {
     register(IMetrics.Event.CurrentChanged.SCHEMA, emitter =>
       IMetrics.Event.CurrentChanged.broadcast(emitter, shell)
     );
-    register(IMetrics.Event.JupyterError.SCHEMA, emitter =>
-      IMetrics.Event.JupyterError.broadcast(emitter)
+    register(IMetrics.Event.NotebookKernelExecuted.SCHEMA, emitter =>
+      IMetrics.Event.NotebookKernelExecuted.broadcast(emitter)
     );
     register(IMetrics.Event.RuntimeError.SCHEMA, emitter =>
       IMetrics.Event.RuntimeError.broadcast(emitter)
@@ -153,7 +153,7 @@ namespace Private {
       excluded: {
         [IMetrics.Event.CommandExecuted.SCHEMA]: false,
         [IMetrics.Event.CurrentChanged.SCHEMA]: false,
-        [IMetrics.Event.JupyterError.SCHEMA]: false,
+        [IMetrics.Event.NotebookKernelExecuted.SCHEMA]: false,
         [IMetrics.Event.RuntimeError.SCHEMA]: false
       },
       sensitivity: 'low'

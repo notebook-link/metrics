@@ -3,7 +3,7 @@ import { Token } from '@lumino/coreutils';
 import type { IDisposable } from '@lumino/disposable';
 import { CommandExecuted as CE_IMPORT } from './emissions/command-executed';
 import { CurrentChanged as CC_IMPORT } from './emissions/current-changed';
-import { JupyterError as JP_IMPORT } from './emissions/jupyter-error';
+import { NotebookKernelExecuted as NKE_IMPORT } from './emissions/notebook-kernel-executed';
 import { RuntimeError as RE_IMPORT } from './emissions/runtime-error';
 
 /**
@@ -99,7 +99,7 @@ export namespace IMetrics {
 
     export import CommandExecuted = CE_IMPORT;
     export import CurrentChanged = CC_IMPORT;
-    export import JupyterError = JP_IMPORT;
+    export import NotebookKernelExecuted = NKE_IMPORT;
     export import RuntimeError = RE_IMPORT;
   }
 

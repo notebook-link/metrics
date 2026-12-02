@@ -37,10 +37,10 @@
           "default": false,
           "title": "Exclude current activity changed emissions"
         },
-        "https://schema.notebook.link/metrics/jupyter-error/v1": {
+        "https://schema.notebook.link/metrics/notebook-kernel-executed/v1": {
           "type": "boolean",
           "default": false,
-          "title": "Exclude Jupyter output error emissions"
+          "title": "Exclude notebook kernel executed emissions"
         },
         "https://schema.notebook.link/metrics/runtime-error/v1": {
           "type": "boolean",

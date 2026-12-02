@@ -8690,6 +8690,7 @@ __metadata:
   dependencies:
     "@jupyterlab/application": ^4.5.6
     "@jupyterlab/builder": ^4.5.6
+    "@jupyterlab/cells": ^4.5.6
     "@jupyterlab/coreutils": ^6.5.6
     "@jupyterlab/notebook": ^4.5.6
     "@jupyterlab/services": ^7.5.6

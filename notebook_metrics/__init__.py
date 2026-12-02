@@ -9,7 +9,7 @@ py_package = "notebook_metrics"
 schemas = [
     "command-executed",
     "current-changed",
-    "jupyter-error",
+    "notebook-kernel-executed",
     "runtime-error"
 ]
 

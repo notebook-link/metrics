@@ -1,7 +1,8 @@
 import { CommandRegistry } from '@lumino/commands';
 import { JSONObject } from '@lumino/coreutils';
 import { DisposableDelegate, IDisposable } from '@lumino/disposable';
-import { IMetrics } from '..';
+import type { IMetrics } from '../metrics';
+import { SCHEMA_ROOT } from '../schema';
 
 /**
  * Metrics data for a command executed event.
@@ -26,7 +27,7 @@ export namespace CommandExecuted {
   /**
    * The event schema URL.
    */
-  export const SCHEMA = `https://schema.notebook.link/metrics/command-executed/v${VERSION}`;
+  export const SCHEMA = `${SCHEMA_ROOT}/command-executed/v${VERSION}`;
 
   /**
    * Listens for command executed events and broadcasts them.

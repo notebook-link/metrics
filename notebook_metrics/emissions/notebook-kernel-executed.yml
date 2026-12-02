@@ -1,0 +1,87 @@
+$id: https://schema.notebook.link/metrics/notebook-kernel-executed/v1
+version: "1"
+title: notebook kernel executed metrics emission
+description: |
+  a notebook code cell execution metrics emission
+type: object
+properties:
+  level:
+    type: object
+    properties:
+      sensitivity:
+        type: string
+        enum:
+          - high
+          - moderate
+          - low
+        default: high
+      anonymous:
+        type: boolean
+        default: false
+    required:
+      - anonymous
+      - sensitivity
+  metrics:
+    type: object
+    properties:
+      success:
+        type: boolean
+      ename:
+        type: string
+      evalue:
+        type: string
+      output_type:
+        type: string
+        const: "error"
+      traceback:
+        type: array
+        items:
+          type: string
+      cell:
+        type: object
+        properties:
+          id:
+            type: string
+          metadata:
+            type: object
+        required:
+          - id
+          - metadata
+      notebook:
+        type: object
+        properties:
+          id:
+            type: string
+          filename:
+            type: string
+          filepath:
+            type: string
+          metadata:
+            type: object
+        required:
+          - id
+          - filename
+          - filepath
+          - metadata
+    required:
+      - success
+      - cell
+      - notebook
+    if:
+      properties:
+        success:
+          const: false
+    then:
+      required: [output_type, ename, evalue, traceback]
+    else:
+      properties:
+        output_type: false
+        ename: false
+        evalue: false
+        traceback: false
+  timestamp:
+    type: string
+required:
+  - level
+  - metrics
+  - timestamp
