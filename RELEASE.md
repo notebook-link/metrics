@@ -1,148 +1,97 @@
 # Making a new release of notebook-metrics
 
-This repository publishes:
+This repository publishes the JupyterLab extension to npm and the Python
+wheel and source distribution to PyPI. Both projects are named
+`notebook-metrics`. The npm version in `package.json` is the source of truth.
+For example, `1.0.0-alpha.2` on npm becomes `1.0.0a2` on PyPI.
 
-- the PyPI package `notebook-metrics`
-- the npm package `notebook-metrics`
-- the Python import package `notebook_metrics`
+## One-time setup
 
-This repository is set up for releases through the
-[Jupyter Releaser](https://github.com/jupyter-server/jupyter_releaser).
-Manual publishing still works, but the automated flow should be the default.
+Both registries can trust the same GitHub Actions workflow. On each existing
+package, check or add a GitHub Actions trusted publisher with these settings.
 
-## Current Release Shape
+| Setting            | Value                 |
+| ------------------ | --------------------- |
+| GitHub owner       | `notebook-link`       |
+| Repository         | `metrics`             |
+| Workflow filename  | `publish-release.yml` |
+| GitHub environment | `release`             |
 
-The checked-in workflows currently assume this setup:
+On PyPI, open the project's **Publishing** settings. On npm, open the
+package's **Settings** and enable **Allow npm publish** for the publisher.
+The publish job requests a short-lived credential from each registry through
+GitHub Actions. [PyPI trusted publishers](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
+and [npm trusted publishers](https://docs.npmjs.com/trusted-publishers/).
 
-- `Step 1: Prep Release` uses the repository `GITHUB_TOKEN`.
-- `Step 2: Publish Release` runs in the GitHub environment named `release`.
-- `Step 2: Publish Release` creates a GitHub App token from:
-  - environment variable `APP_ID`
-  - environment secret `APP_PRIVATE_KEY`
-- npm publishing uses the repository or environment secret `NPM_TOKEN`.
-- PyPI publishing is expected to use PyPI trusted publishing through the
-  workflow `publish-release.yml` and the GitHub environment `release`.
+The repository has a GitHub environment named `release`. Both workflows use
+GitHub's built-in `GITHUB_TOKEN`. Jupyter Releaser pushes its release commit
+and tag to the target branch. If branch or tag rules later require a different
+publisher identity, configure an authorized GitHub App before releasing.
+Releasing from a maintenance branch also requires permission for Actions to
+open a changelog PR against the default branch.
 
-If you want a different release shape, update the workflows first and then
-update this file to match.
+## Automated releases with Jupyter Releaser
 
-## One-Time Setup
+Both workflows run on manual dispatch. Merging a preparation PR runs normal CI.
 
-Before the first real release, make sure these external settings exist.
+1. After CI passes on `main`, run **Step 1: Prep Release** from Actions. Enter
+   the full npm version, for example `1.0.0-alpha.2`. For the second alpha, set
+   **since** to `04eb3247989a5e06cd58ef60048602e578a3dde9`, the source commit
+   recorded in the first npm package. The first release has no Git tag.
+2. Review and edit the notes in the draft GitHub release. The publish step
+   commits the version and changelog to the target branch.
+3. Run **Step 2: Publish Release** and supply that draft's URL. For the second
+   alpha choose the npm tag **alpha** so `npm install notebook-metrics@alpha`
+   gets the new version. The **automatic** setting uses `next` for prereleases
+   and `latest` for stable releases.
+4. Verify the GitHub release, the version on PyPI, and the npm dist-tag.
+   Step 2 builds and checks the distributions, tags the release commit,
+   and publishes the packages. GitHub suppresses
+   push-triggered workflow runs for commits and tags created by `GITHUB_TOKEN`.
+   After the automated version bump, run `pixi update notebook-metrics` on
+   Apple silicon to refresh the development lockfile's editable package version.
 
-### GitHub
+Use the automated flow when Jupyter Releaser should own the version and
+changelog commit. The manual path below also supports publishing a dedicated
+version and changelog PR after it merges. [Jupyter Releaser workflow guide](https://jupyter-releaser.readthedocs.io/en/stable/get_started/making_release_from_repo.html)
 
-Create a GitHub environment named `release` and add:
+## Manual release from a versioned commit
 
-- environment variable `APP_ID`
-- environment secret `APP_PRIVATE_KEY`
+For a release PR, set the npm version in `package.json`, refresh the editable
+package in the Pixi lock on Apple silicon, and update `CHANGELOG.md`. For
+the second alpha, run these commands.
 
-The private key must belong to a GitHub App installed on this repository with
-contents write access.
-
-### PyPI
-
-Create the PyPI project `notebook-metrics`, then add a trusted publisher that
-points to:
-
-- owner: `notebook-link`
-- repository: `metrics`
-- workflow: `publish-release.yml`
-- environment: `release`
-
-The publish workflow already requests `id-token: write`, so no `PYPI_TOKEN` is
-needed if trusted publishing is configured.
-
-### npm
-
-Create the npm package `notebook-metrics`, then add an automation token as
-`NPM_TOKEN`.
-
-This repository does not currently use npm trusted publishing. If you switch to
-that later, update `publish-release.yml` and this document together.
-
-## Manual release
-
-These commands assume the existing `metrics` mamba environment is already
-active.
-
-### Python package
-
-This extension can be distributed as Python packages. All Python packaging
-instructions live in `pyproject.toml`.
-
-Before generating a package, install the release tools:
-
-```bash
-python -m pip install build twine hatch
+```sh
+npm --no-git-tag-version version 1.0.0-alpha.2
+pixi update notebook-metrics
 ```
 
-Bump the version using `hatch`. By default this will create a tag.
-See the docs on [hatch-nodejs-version](https://github.com/agoose77/hatch-nodejs-version#semver) for details.
+After merge, build from a fresh checkout of the tested commit with the
+development environment active. Pack npm before cleaning the compiled
+TypeScript for the Python build.
 
-```bash
-hatch version <new-version>
-```
-
-Make sure to clean up all the development files before building the package:
-
-```bash
+```sh
+jlpm install --immutable
+jlpm build:prod
+mkdir -p dist
+npm pack --pack-destination dist
 jlpm clean:all
-```
-
-You could also clean up the local git repository:
-
-```bash
-git clean -dfX
-```
-
-To create a Python source package (`.tar.gz`) and the binary package (`.whl`) in the `dist/` directory, do:
-
-```bash
 python -m build
+twine check dist/*.whl dist/*.tar.gz
 ```
 
-> `python setup.py sdist bdist_wheel` is deprecated and will not work for this package.
+To publish the second alpha manually, authenticate as a package maintainer
+and upload the files from that build.
 
-The published project name is `notebook-metrics`, but the generated wheel and
-sdist filenames use the normalized Python form `notebook_metrics`.
-
-Then to upload the package to PyPI, do:
-
-```bash
-twine upload dist/*
+```sh
+twine upload dist/*.whl dist/*.tar.gz
+npm publish ./dist/notebook-metrics-1.0.0-alpha.2.tgz --access public --tag alpha
 ```
 
-### NPM package
+Tag the tested commit and create the corresponding GitHub prerelease using
+the reviewed changelog entry.
 
-To publish the frontend part of the extension as a NPM package, do:
+## Publishing to conda-forge
 
-```bash
-npm login
-npm publish --access public
-```
-
-## Automated releases with the Jupyter Releaser
-
-This repository is already wired for Jupyter Releaser. The missing pieces are
-the external GitHub, PyPI, and npm settings described above.
-
-Here is a summary of the steps to cut a new release:
-
-- Go to the Actions panel
-- Run the "Step 1: Prep Release" workflow
-- Check the draft changelog
-- Run the "Step 2: Publish Release" workflow
-
-For the first release, prefer a prerelease version first so registry and
-permission issues are discovered before a stable tag.
-
-> [!NOTE]
-> Check out the [workflow documentation](https://jupyter-releaser.readthedocs.io/en/latest/get_started/making_release_from_repo.html)
-> for more information.
-
-## Publishing to `conda-forge`
-
-If the package is not on conda forge yet, check the documentation to learn how to add it: https://conda-forge.org/docs/maintainer/adding_pkgs.html
-
-Otherwise a bot should pick up the new version publish to PyPI, and open a new PR on the feedstock repository automatically.
+For a new feedstock, follow the [conda-forge submission guide](https://conda-forge.org/docs/maintainer/adding_pkgs.html).
+For existing feedstocks, the update bot can open a PR when a new release is available on PyPI.

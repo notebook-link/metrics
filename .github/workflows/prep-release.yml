@@ -3,9 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       version_spec:
-        description: "New Version Specifier"
-        default: "next"
-        required: false
+        description: "New npm version (for example, 1.0.0-alpha.2)"
+        required: true
       branch:
         description: "The branch to target"
         required: false

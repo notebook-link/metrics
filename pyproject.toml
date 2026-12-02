@@ -75,7 +75,7 @@ source_dir = "src"
 build_dir = "notebook_metrics/labextension"
 
 [tool.jupyter-releaser.options]
-version_cmd = "hatch version"
+version_cmd = "npm --no-git-tag-version version"
 
 [tool.jupyter-releaser.hooks]
 before-build-npm = [

@@ -1303,7 +1303,7 @@ packages:
 - pypi: ./
   name: notebook-metrics
   version: 1.0.0a1
-  sha256: a6219d288e2af3e058edc9fb1aa185b7298b22916482f6fbe611b29888d69a48
+  sha256: e400fdad750d546e40cec14bcc3fb3236fd1d44b8066aa8aee862fc7ca723431
   requires_dist:
   - jupyter-events>=0.12.0
   - jupyter-server>=2.4.0,<3
