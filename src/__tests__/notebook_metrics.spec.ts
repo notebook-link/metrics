@@ -139,9 +139,10 @@ describe('notebook-metrics', () => {
   it('broadcasts command executions as schema events', async () => {
     const emitted: JupyterEvent.Request[] = [];
     const commands = new CommandRegistry();
+    const label = 'Metrics Test';
     commands.addCommand('metrics:test', {
       execute: () => undefined,
-      label: 'Metrics Test'
+      label
     });
 
     const registration = CommandExecuted.broadcast(
@@ -158,7 +159,7 @@ describe('notebook-metrics', () => {
         metrics: {
           args: { source: 'jest' },
           command: 'metrics:test',
-          label: 'Metrics Test'
+          label
         }
       },
       schema_id: CommandExecuted.SCHEMA,
@@ -284,12 +285,13 @@ describe('notebook-metrics', () => {
     expect(emitted).toHaveLength(0);
 
     const widget = new Widget();
-    widget.title.label = 'Notebook';
+    const label = 'Notebook';
+    widget.title.label = label;
     currentChanged.emit({ newValue: widget, oldValue: null });
 
     expect(emitted).toHaveLength(1);
     expect(emitted[0]).toMatchObject({
-      data: { metrics: { label: 'Notebook' } },
+      data: { metrics: { label } },
       schema_id: CurrentChanged.SCHEMA
     });
 
