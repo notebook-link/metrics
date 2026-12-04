@@ -3,7 +3,7 @@
 This repository publishes the JupyterLab extension to npm and the Python
 wheel and source distribution to PyPI. Both projects are named
 `notebook-metrics`. The npm version in `package.json` is the source of truth.
-For example, `1.0.0-alpha.2` on npm becomes `1.0.0a2` on PyPI.
+Hatch derives the Python version from it, including the prerelease suffix.
 
 ## One-time setup
 
@@ -23,7 +23,8 @@ The publish job requests a short-lived credential from each registry through
 GitHub Actions. [PyPI trusted publishers](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
 and [npm trusted publishers](https://docs.npmjs.com/trusted-publishers/).
 
-The repository has a GitHub environment named `release`. Both workflows use
+In the GitHub `release` environment, restrict deployment branches to `main`
+and any maintenance branches authorized to publish. Both workflows use
 GitHub's built-in `GITHUB_TOKEN`. Jupyter Releaser pushes its release commit
 and tag to the target branch. If branch or tag rules later require a different
 publisher identity, configure an authorized GitHub App before releasing.
@@ -32,18 +33,15 @@ open a changelog PR against the default branch.
 
 ## Automated releases with Jupyter Releaser
 
-Both workflows run on manual dispatch. Merging a preparation PR runs normal CI.
-
-1. After CI passes on `main`, run **Step 1: Prep Release** from Actions. Enter
-   the full npm version, for example `1.0.0-alpha.2`. For the second alpha, set
-   **since** to `04eb3247989a5e06cd58ef60048602e578a3dde9`, the source commit
-   recorded in the first npm package. The first release has no Git tag.
+1. After CI passes on the target branch, select that branch in Actions under
+   **Use workflow from** for **Step 1: Prep Release** and enter the full npm
+   version. The changelog starts at the previous release tag by default. If
+   that release has no tag, enter its source commit in **since**.
 2. Review and edit the notes in the draft GitHub release. The publish step
    commits the version and changelog to the target branch.
-3. Run **Step 2: Publish Release** and supply that draft's URL. For the second
-   alpha choose the npm tag **alpha** so `npm install notebook-metrics@alpha`
-   gets the new version. The **automatic** setting uses `next` for prereleases
-   and `latest` for stable releases.
+3. Run **Step 2: Publish Release** from the same branch with the reviewed
+   draft's URL. The **automatic** npm dist-tag uses `next` for prereleases and
+   `latest` for stable releases. Choose **alpha** to publish to the `alpha` channel.
 4. Verify the GitHub release, the version on PyPI, and the npm dist-tag.
    Step 2 builds and checks the distributions, tags the release commit,
    and publishes the packages. GitHub suppresses
@@ -51,24 +49,28 @@ Both workflows run on manual dispatch. Merging a preparation PR runs normal CI.
    After the automated version bump, run `pixi update notebook-metrics` on
    Apple silicon to refresh the development lockfile's editable package version.
 
+If an upload is interrupted, run Step 2 again with the same draft's current
+URL and npm dist-tag. It reuses the draft assets and checks the SHA-256 of
+each file already on PyPI before continuing.
+
 Use the automated flow when Jupyter Releaser should own the version and
 changelog commit. The manual path below also supports publishing a dedicated
 version and changelog PR after it merges. [Jupyter Releaser workflow guide](https://jupyter-releaser.readthedocs.io/en/stable/get_started/making_release_from_repo.html)
 
 ## Manual release from a versioned commit
 
-For a release PR, set the npm version in `package.json`, refresh the editable
-package in the Pixi lock on Apple silicon, and update `CHANGELOG.md`. For
-the second alpha, run these commands.
+For a release PR, set `RELEASE_VERSION` to the full npm version and run the
+following commands on Apple silicon. Commit the version, the refreshed Pixi
+lockfile, and the corresponding entry in `CHANGELOG.md` together.
 
 ```sh
-npm --no-git-tag-version version 1.0.0-alpha.2
+npm --no-git-tag-version version "${RELEASE_VERSION:?Set RELEASE_VERSION}"
 pixi update notebook-metrics
 ```
 
 After merge, build from a fresh checkout of the tested commit with the
-development environment active. Pack npm before cleaning the compiled
-TypeScript for the Python build.
+development environment active and the Python packages `build` and `twine`
+installed. Pack npm before cleaning the compiled TypeScript for the Python build.
 
 ```sh
 jlpm install --immutable
@@ -80,16 +82,17 @@ python -m build
 twine check dist/*.whl dist/*.tar.gz
 ```
 
-To publish the second alpha manually, authenticate as a package maintainer
-and upload the files from that build.
+Authenticate as a package maintainer and set `NPM_DIST_TAG` to the intended
+channel (`latest` for a stable release, or the chosen prerelease tag). Upload
+the files from that build.
 
 ```sh
+npm publish ./dist/notebook-metrics-*.tgz --access public --tag "${NPM_DIST_TAG:?Set NPM_DIST_TAG}"
 twine upload dist/*.whl dist/*.tar.gz
-npm publish ./dist/notebook-metrics-1.0.0-alpha.2.tgz --access public --tag alpha
 ```
 
-Tag the tested commit and create the corresponding GitHub prerelease using
-the reviewed changelog entry.
+Tag the tested commit and create the GitHub release using the reviewed
+changelog entry. Mark it as a prerelease when appropriate.
 
 ## Publishing to conda-forge
 
