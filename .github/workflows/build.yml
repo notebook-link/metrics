@@ -40,7 +40,7 @@ jobs:
         set -eux
         python -m pip install .[test]
 
-        pytest -vv -r ap --cov notebook_metrics
+        pytest -vv -r ap --cov notebook_metrics notebook_metrics/tests .github/scripts
         jupyter server extension list
         jupyter server extension list 2>&1 | grep -ie "notebook_metrics.*OK"
 

@@ -157,6 +157,12 @@ python -m pip install -e ".[test]"
 pytest -vv -r ap --cov notebook_metrics
 ```
 
+On Apple silicon, you can run the same tests in the locked Pixi environment.
+
+```sh
+pixi run --locked -e test python -m pytest notebook_metrics/tests
+```
+
 #### Frontend tests
 
 This extension is using [Jest](https://jestjs.io/) for JavaScript code testing.

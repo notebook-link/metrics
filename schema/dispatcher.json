@@ -19,7 +19,12 @@
     "sensitivity": {
       "title": "Sensitivity level of emissions",
       "description": "Ignored if page config overrides are present or if emissions are disabled",
-      "enum": ["high", "moderate", "low"],
+      "type": "string",
+      "oneOf": [
+        { "const": "high", "title": "High" },
+        { "const": "moderate", "title": "Moderate" },
+        { "const": "low", "title": "Low" }
+      ],
       "default": "low"
     },
     "excluded": {
