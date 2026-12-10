@@ -8,17 +8,17 @@ in `package.json` determines the Python package version.
 1. After CI passes on `main`, run **Step 1: Prep Release** from `main` with the
    full npm version. The changelog starts at the previous tag by default. If the
    previous release has no tag, enter its source commit in **since**.
-2. Review the notes in the draft GitHub release. Run **Step 2: Publish Release**
-   from `main` with that draft's URL. Choose **alpha** to update the npm
-   `alpha` channel. **Automatic** uses `next` for prereleases and `latest` for
-   stable releases.
+2. Review the notes and prerelease status in the draft GitHub release. Run
+   **Step 2: Publish Release** from `main` with that draft's URL. Jupyter
+   Releaser sets the npm tag to `next` for prereleases and `latest` for stable
+   releases.
 3. Verify the GitHub release, both registry versions, and the npm dist-tag.
    On Apple silicon, run `pixi update notebook-metrics` and commit the refreshed
    development lockfile.
 
 If an upload is interrupted, compare any files already on PyPI or npm with
 the same draft's `asset_shas.json` using SHA-256. If they match, rerun Step 2
-with the draft's **current** URL and the same npm dist-tag. Investigate any
+with the draft's **current** URL. Investigate any
 mismatch before continuing. [Jupyter Releaser guide](https://jupyter-releaser.readthedocs.io/en/stable/get_started/making_release_from_repo.html)
 
 ## Trusted publishing setup
@@ -47,11 +47,11 @@ python -m build
 twine check dist/*.whl dist/*.tar.gz
 ```
 
-Authenticate as a package maintainer and set `NPM_DIST_TAG` to the intended
-channel before uploading the distributions.
+Authenticate as a package maintainer and upload the distributions.
 
 ```sh
-npm publish ./dist/notebook-metrics-*.tgz --access public --tag "${NPM_DIST_TAG:?}"
+tag=$(node -p "require('./package.json').version.split('+')[0].includes('-') ? 'next' : 'latest'")
+npm publish ./dist/notebook-metrics-*.tgz --access public --tag "$tag"
 twine upload dist/*.whl dist/*.tar.gz
 ```
 
