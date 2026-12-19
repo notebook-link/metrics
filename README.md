@@ -103,16 +103,15 @@ python -m pip uninstall notebook-metrics
 
 ### Development install
 
-Note: You will need Node.js 24.x to build the extension package and run the
-frontend tooling.
-
-This repo uses `jlpm`, JupyterLab's pinned Yarn wrapper.
+Building from a checkout requires Python 3.10 or newer and Node.js 24.x.
+`jupyter-builder` provides the build command and the `jlpm` Yarn wrapper.
+On Apple silicon, `pixi run --locked jlpm build` uses the project's pinned tools.
 
 ```bash
 # Clone the repo to your local environment
 # Change directory to the metrics directory
 # Install package in development mode
-python -m pip install -e ".[test]"
+python -m pip install -e ".[test]" "jupyter-builder>=1.0.0" "jupyterlab>=4,<5"
 # Link your development version of the extension with JupyterLab
 jupyter labextension develop . --overwrite
 # Rebuild extension Typescript source after making changes
