@@ -4,19 +4,13 @@ from datetime import datetime, timezone
 from unittest.mock import Mock
 
 import pytest
-from jsonschema import ValidationError
+from jsonschema import Draft7Validator, ValidationError
 
 from notebook_metrics import _load_jupyter_server_extension, schemas
 
 
 COMMAND_EXECUTED = "https://schema.notebook.link/metrics/command-executed/v1"
 NOTEBOOK_KERNEL_EXECUTED = "https://schema.notebook.link/metrics/notebook-kernel-executed/v1"
-
-
-async def _wait(predicate, timeout=1):
-    async with asyncio.timeout(timeout):
-        while not predicate():
-            await asyncio.sleep(0)
 
 
 async def test_registers_metric_schemas(jp_serverapp):
@@ -26,6 +20,19 @@ async def test_registers_metric_schemas(jp_serverapp):
     }
 
     assert expected.issubset(set(jp_serverapp.event_logger.schemas.schema_ids))
+
+
+@pytest.mark.parametrize("name", schemas)
+def test_requires_both_privacy_labels(jp_serverapp, name):
+    schema = jp_serverapp.event_logger.schemas.get(
+        f"https://schema.notebook.link/metrics/{name}/v1"
+    )
+    level = Draft7Validator(schema.properties["level"])
+    level.validate({"anonymous": False, "sensitivity": "high"})
+    with pytest.raises(ValidationError, match="anonymous"):
+        level.validate({"sensitivity": "high"})
+    with pytest.raises(ValidationError, match="sensitivity"):
+        level.validate({"anonymous": False})
 
 
 @pytest.mark.parametrize(
@@ -46,7 +53,31 @@ def test_loads_dispatcher_override(tmp_path, monkeypatch, settings, contents, ex
 
     _load_jupyter_server_extension(app)
 
-    assert settings["page_config_data"] == {**original, "notebook_metrics": json.dumps(expected)}
+    assert settings["page_config_data"] == {
+        **original,
+        "notebook_metrics": json.dumps(expected),
+    }
+    app.log.warning.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [None, "disabled: [", "- invalid", "unrelated: private", "disabled: 2026-01-01"],
+)
+def test_invalid_override_disables_metrics(tmp_path, monkeypatch, contents):
+    path = tmp_path / "override.yml"
+    if contents is not None:
+        path.write_text(contents, encoding="utf-8")
+    monkeypatch.setenv("NOTEBOOK_METRICS_OVERRIDE", str(path))
+    app = Mock()
+    app.web_app.settings = {}
+
+    _load_jupyter_server_extension(app)
+
+    config = app.web_app.settings["page_config_data"]
+    assert json.loads(config["notebook_metrics"]) == {"disabled": True}
+    app.log.warning.assert_called_once()
+    assert "private" not in str(app.log.warning.call_args)
 
 
 @pytest.mark.parametrize(
@@ -74,10 +105,10 @@ def test_rejects_inconsistent_execution_outcomes(jp_serverapp, outcome):
 
 
 async def test_backend_listeners_can_collect_metrics(jp_serverapp):
-    captured = []
+    captured = asyncio.get_running_loop().create_future()
 
     async def listener(logger, schema_id, data):
-        captured.append({"data": data, "schema_id": schema_id})
+        captured.set_result((schema_id, data))
 
     payload = {
         "level": {"anonymous": False, "sensitivity": "high"},
@@ -96,6 +127,6 @@ async def test_backend_listeners_can_collect_metrics(jp_serverapp):
     )
 
     assert capsule is not None
-    await _wait(lambda: len(captured) == 1)
-    assert captured[0]["schema_id"] == COMMAND_EXECUTED
-    assert captured[0]["data"]["metrics"]["command"] == "metrics:test"
+    schema_id, data = await asyncio.wait_for(captured, timeout=1)
+    assert schema_id == COMMAND_EXECUTED
+    assert data["metrics"]["command"] == "metrics:test"

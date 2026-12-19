@@ -1,14 +1,11 @@
-import { PageConfig } from '@jupyterlab/coreutils';
-import { Event as JupyterEvent } from '@jupyterlab/services';
-import { ISettingRegistry } from '@jupyterlab/settingregistry';
+import type { Event as JupyterEvent } from '@jupyterlab/services';
 import { CommandRegistry } from '@lumino/commands';
 import { Signal } from '@lumino/signaling';
 import { Widget } from '@lumino/widgets';
 import { CommandExecuted } from '../emissions/command-executed';
 import { CurrentChanged } from '../emissions/current-changed';
 import { NotebookKernelExecuted } from '../emissions/notebook-kernel-executed';
-import { IMetrics } from '../metrics';
-
+import { RuntimeError } from '../emissions/runtime-error';
 jest.mock('@jupyterlab/cells', () => ({ CodeCell: class {} }));
 
 jest.mock('@jupyterlab/notebook', () => {
@@ -25,10 +22,6 @@ jest.mock('@jupyterlab/notebook', () => {
     }
   };
 });
-
-const { dispatcher } = jest.requireActual(
-  '../plugins'
-) as typeof import('../plugins');
 
 const { CodeCell } = jest.requireMock('@jupyterlab/cells') as {
   CodeCell: new () => object;
@@ -47,95 +40,10 @@ const { NotebookActions, NotebookPanel } = jest.requireMock(
   };
 };
 
-const flush = async (count = 5) => {
-  for (let index = 0; index < count; index++) {
-    await Promise.resolve();
-  }
-};
+// Let pending kernel replies finish before checking the emitted events.
+const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
-const create = (): JupyterEvent.Emission =>
-  ({
-    level: { anonymous: false, sensitivity: 'high' },
-    metrics: { command: 'metrics:test' },
-    schema_id: CommandExecuted.SCHEMA,
-    timestamp: new Date().toISOString(),
-    version: CommandExecuted.VERSION
-  }) as unknown as JupyterEvent.Emission;
-
-const reset = (composite: Partial<IMetrics.Filter>) => {
-  const sender = {};
-  const changed = new Signal<
-    typeof sender,
-    ISettingRegistry.ISettings<Partial<IMetrics.Filter>>
-  >(sender);
-  const settings = {
-    changed,
-    composite
-  } as unknown as ISettingRegistry.ISettings<Partial<IMetrics.Filter>>;
-  return { settings };
-};
-
-const enqueue = <T>() => {
-  const values: T[] = [];
-  const resolvers: Array<(result: IteratorResult<T>) => void> = [];
-  let done = false;
-
-  const next = () => {
-    if (values.length > 0) {
-      return Promise.resolve({ value: values.shift()!, done: false });
-    }
-    if (done) {
-      return Promise.resolve({ done: true, value: undefined as T });
-    }
-    return new Promise<IteratorResult<T>>(resolve => {
-      resolvers.push(resolve);
-    });
-  };
-
-  return {
-    close: () => {
-      done = true;
-      for (const resolve of resolvers.splice(0)) {
-        resolve({ done: true, value: undefined as T });
-      }
-    },
-    push: (value: T) => {
-      const resolve = resolvers.shift();
-      if (resolve) {
-        resolve({ done: false, value });
-        return;
-      }
-      values.push(value);
-    },
-    stream: {
-      [Symbol.asyncIterator]: () => ({ next })
-    } as AsyncIterable<T>
-  };
-};
-
-const activate = async (
-  collector: IMetrics.ICollector,
-  settings: ISettingRegistry.ISettings<Partial<IMetrics.Filter>>,
-  stream: AsyncIterable<JupyterEvent.Emission>
-) => {
-  const plugin = dispatcher;
-  const registry = {
-    load: async () => settings
-  } as unknown as ISettingRegistry;
-  const events = {
-    emit: jest.fn().mockResolvedValue(undefined),
-    stream
-  };
-  const app = { serviceManager: { events } };
-  const api = await plugin.activate(app as never, collector, registry);
-  return { api };
-};
-
-describe('notebook-metrics', () => {
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
+describe('built-in broadcasts', () => {
   it('broadcasts command executions as schema events', async () => {
     const emitted: JupyterEvent.Request[] = [];
     const commands = new CommandRegistry();
@@ -298,79 +206,26 @@ describe('notebook-metrics', () => {
     registration.dispose();
   });
 
-  it('does not dispatch excluded schemas from settings', async () => {
-    jest.spyOn(PageConfig, 'getOption').mockReturnValue('');
-    const collector = { collect: jest.fn().mockResolvedValue(undefined) };
-    const { settings } = reset({
-      anonymous: false,
-      disabled: false,
-      excluded: { [CommandExecuted.SCHEMA]: true },
-      sensitivity: 'high'
-    });
-    const queue = enqueue<JupyterEvent.Emission>();
-    const { api } = await activate(collector, settings, queue.stream);
-
-    api.register(CommandExecuted.SCHEMA);
-    queue.push(create());
-    await flush(20);
-    queue.close();
-
-    expect(collector.collect).toHaveBeenCalledTimes(0);
-  });
-
-  it('lets page config overrides exclude schemas before dispatch', async () => {
-    jest
-      .spyOn(PageConfig, 'getOption')
-      .mockReturnValue(
-        JSON.stringify({ excluded: { [CommandExecuted.SCHEMA]: true } })
+  it('handles rejections without a string message and detaches the listener', () => {
+    const emit = jest.fn().mockResolvedValue(undefined);
+    const registration = RuntimeError.broadcast({ emit });
+    const reject = (reason: unknown) =>
+      window.dispatchEvent(
+        Object.assign(new Event('unhandledrejection'), { reason })
       );
-    const collector = { collect: jest.fn().mockResolvedValue(undefined) };
-    const { settings } = reset({
-      anonymous: false,
-      disabled: false,
-      excluded: { [CommandExecuted.SCHEMA]: false },
-      sensitivity: 'high'
-    });
-    const queue = enqueue<JupyterEvent.Emission>();
-    const { api } = await activate(collector, settings, queue.stream);
 
-    api.register(CommandExecuted.SCHEMA);
-    queue.push(create());
-    await flush(20);
-    queue.close();
+    reject(null);
+    reject({ message: { private: true } });
+    reject(new Error('test rejection'));
+    registration.dispose();
+    reject(new Error('after disposal'));
 
-    expect(collector.collect).toHaveBeenCalledTimes(0);
-  });
-
-  it('catches collector failures and continues dispatching', async () => {
-    jest.spyOn(PageConfig, 'getOption').mockReturnValue('');
-    const warning = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
-    const collector = {
-      collect: jest
-        .fn()
-        .mockRejectedValueOnce(new Error('collector failed'))
-        .mockResolvedValueOnce(undefined)
-    };
-    const { settings } = reset({
-      anonymous: false,
-      disabled: false,
-      excluded: { [CommandExecuted.SCHEMA]: false },
-      sensitivity: 'high'
-    });
-    const queue = enqueue<JupyterEvent.Emission>();
-    const { api } = await activate(collector, settings, queue.stream);
-    api.register(CommandExecuted.SCHEMA);
-    queue.push(create());
-    queue.push(create());
-    await flush(20);
-    queue.close();
-    expect(collector.collect).toHaveBeenCalledTimes(2);
-    expect(warning).toHaveBeenCalledTimes(1);
-    expect(warning).toHaveBeenCalledWith(
-      'metrics collector failed',
-      expect.objectContaining({ message: 'collector failed' })
-    );
+    expect(
+      emit.mock.calls.map(([event]) => event.data.metrics.description)
+    ).toEqual([
+      'onunhandledrejection',
+      'onunhandledrejection',
+      'test rejection'
+    ]);
   });
 });

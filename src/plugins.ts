@@ -1,30 +1,35 @@
-import type { JupyterFrontEndPlugin } from '@jupyterlab/application';
+import type {
+  JupyterFrontEnd,
+  JupyterFrontEndPlugin
+} from '@jupyterlab/application';
 import { PageConfig } from '@jupyterlab/coreutils';
 import type { Event as JupyterEvent } from '@jupyterlab/services';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
-import { PromiseDelegate } from '@lumino/coreutils';
-import { DisposableDelegate, IDisposable } from '@lumino/disposable';
+import type { ReadonlyJSONObject } from '@lumino/coreutils';
+import { DisposableSet, IDisposable } from '@lumino/disposable';
 import { IMetrics } from './metrics';
 
 export const broadcasts: JupyterFrontEndPlugin<void> = {
   id: 'notebook-metrics:broadcasts',
-  description: 'An extension that broadcasts default metrics',
+  description: 'Register the built-in metrics sources',
+  autoStart: true,
   requires: [IMetrics.IDispatcher],
   activate: ({ commands, shell }, { register }: IMetrics.IDispatcher) => {
-    register(IMetrics.Event.CommandExecuted.SCHEMA, emitter =>
-      IMetrics.Event.CommandExecuted.broadcast(emitter, commands)
+    const {
+      CommandExecuted,
+      CurrentChanged,
+      NotebookKernelExecuted,
+      RuntimeError
+    } = IMetrics.Event;
+    register(CommandExecuted.SCHEMA, emitter =>
+      CommandExecuted.broadcast(emitter, commands)
     );
-    register(IMetrics.Event.CurrentChanged.SCHEMA, emitter =>
-      IMetrics.Event.CurrentChanged.broadcast(emitter, shell)
+    register(CurrentChanged.SCHEMA, emitter =>
+      CurrentChanged.broadcast(emitter, shell)
     );
-    register(IMetrics.Event.NotebookKernelExecuted.SCHEMA, emitter =>
-      IMetrics.Event.NotebookKernelExecuted.broadcast(emitter)
-    );
-    register(IMetrics.Event.RuntimeError.SCHEMA, emitter =>
-      IMetrics.Event.RuntimeError.broadcast(emitter)
-    );
-  },
-  autoStart: true
+    register(NotebookKernelExecuted.SCHEMA, NotebookKernelExecuted.broadcast);
+    register(RuntimeError.SCHEMA, RuntimeError.broadcast);
+  }
 };
 
 export const collector: JupyterFrontEndPlugin<IMetrics.ICollector> = {
@@ -34,132 +39,148 @@ export const collector: JupyterFrontEndPlugin<IMetrics.ICollector> = {
   activate: () => ({ collect: async () => undefined })
 };
 
+const subscriptions = new WeakMap<JupyterFrontEnd, IDisposable>();
+
 export const dispatcher: JupyterFrontEndPlugin<IMetrics.IDispatcher> = {
   id: IMetrics.DISPATCHER,
-  description: 'An extension that dispatches registered metrics to a collector',
+  description: 'Filter metrics before broadcast and collection',
   autoStart: true,
   requires: [IMetrics.ICollector, ISettingRegistry],
   provides: IMetrics.IDispatcher,
-  ...((activated: PromiseDelegate<IDisposable>) => ({
-    activate: async (
-      { serviceManager: { events } },
-      collector: IMetrics.ICollector,
-      registry: ISettingRegistry
-    ) => {
-      const { dispatch } = Private;
-      const { stream } = events;
-      const registrar = new Map<string, IDisposable | null>();
-      const settings = await registry.load(IMetrics.DISPATCHER);
-      const dispatcher = dispatch({ collector, registrar, settings, stream });
-      const delegate = new DisposableDelegate(() => {
-        for (const schema of registrar.keys()) {
-          const registration = registrar.get(schema);
-          registrar.delete(schema);
-          registration?.dispose();
+  activate: async (
+    app,
+    collector: IMetrics.ICollector,
+    registry: ISettingRegistry
+  ) => {
+    const { events } = app.serviceManager;
+    const settings = await registry.load(IMetrics.DISPATCHER);
+    const allows = Private.createFilter(settings);
+    const schemas = new Set<string>();
+    const sources = new DisposableSet();
+    sources.add(settings);
+    subscriptions.set(app, sources);
+
+    // The stream also carries events from other producers.
+    void Private.forward({
+      stream: events.stream,
+      collector,
+      schemas,
+      allows,
+      sources
+    });
+
+    const register: IMetrics.IDispatcher['register'] = (schema, source) => {
+      if (sources.isDisposed || schemas.has(schema)) {
+        return;
+      }
+
+      async function emit(event: JupyterEvent.Request) {
+        // In JupyterLab, emit posts the request to the server.
+        if (
+          sources.isDisposed ||
+          event.schema_id !== schema ||
+          !allows(schema, event.data)
+        ) {
+          return;
         }
-        dispatcher.dispose();
-      });
-      const emitter: IMetrics.Event.Emitter = {
-        emit: event => events.emit(event).catch(() => undefined)
-      };
-      activated.resolve(delegate);
-      return {
-        register: (schema, source) => {
-          if (!delegate.isDisposed && !registrar.has(schema)) {
-            registrar.set(schema, source?.(emitter) || null);
-          }
-        }
-      };
-    },
-    deactivate: async () => (await activated.promise).dispose()
-  }))(new PromiseDelegate())
+        await events.emit(event).catch(() => undefined);
+      }
+
+      if (source) {
+        sources.add(source({ emit }));
+      }
+      schemas.add(schema);
+    };
+
+    return { register };
+  },
+  deactivate: app => {
+    subscriptions.get(app)?.dispose();
+    subscriptions.delete(app);
+  }
 };
 
 namespace Private {
-  type Event = IMetrics.Event<unknown>;
-  type Filter = IMetrics.Filter & { disposed: boolean };
-  type Override = Partial<IMetrics.Filter>;
-  type Settings = ISettingRegistry.ISettings<Override>;
+  type Policy = Partial<IMetrics.Filter>;
+  type Settings = ISettingRegistry.ISettings<Policy>;
+  type Filter = (schema: string, data: ReadonlyJSONObject) => boolean;
+  const sensitivityRank = { low: 1, moderate: 2, high: 3 };
 
-  const check = (event: JupyterEvent.Emission, filter: Filter) => {
-    const { anonymous, sensitivity } = (event as unknown as Event).level;
-    const url = event.schema_id;
-    const enabled = !filter.disabled && !filter.excluded[url];
-    const value = { low: 1, moderate: 2, high: 3 };
-    const safe = value[sensitivity] <= value[filter.sensitivity];
-    const discreet = anonymous || !filter.anonymous;
-    return enabled && safe && discreet;
-  };
-
-  const initialize = (filter: Filter, settings: Settings): IDisposable => {
-    let defaults: Override;
-    const excluded = { ...filter.excluded };
-    try {
-      defaults = JSON.parse(PageConfig.getOption('notebook_metrics'));
-    } catch (_) {
-      defaults = {};
+  function readOverride(settings: Settings): Policy {
+    const raw = PageConfig.getOption('notebook_metrics');
+    if (!raw) {
+      return {};
     }
-    const update = (filter: Filter, settings: Settings, override: Override) => {
-      const configured = (settings.composite.excluded ??
-        {}) as IMetrics.Filter['excluded'];
-      const overridden = override.excluded ?? {};
-      const { anonymous, disabled, sensitivity } = settings.composite;
-      filter.anonymous = override.anonymous ?? anonymous!;
-      filter.disabled = override.disabled ?? disabled!;
-      filter.excluded = { ...excluded, ...configured, ...overridden };
-      filter.sensitivity = override.sensitivity ?? sensitivity!;
-    };
-    const handler = (settings: Settings) => update(filter, settings, defaults);
-    settings.changed.connect(handler);
-    update(filter, settings, defaults);
-    return new DisposableDelegate(() => {
-      filter.disposed = true;
-      settings.changed.disconnect(handler);
-    });
-  };
+    try {
+      const override = JSON.parse(raw);
+      if (settings.validate(raw) === null) {
+        return override;
+      }
+    } catch {
+      // A configured but unreadable policy must not enable collection.
+    }
+    console.warn('Invalid notebook-metrics override. Metrics disabled.');
+    return { disabled: true };
+  }
 
-  const proxy = async (options: {
-    collector: IMetrics.ICollector;
-    filter: Filter;
-    registrar: Map<string, unknown>;
+  export function createFilter(settings: Settings): Filter {
+    const override = readOverride(settings);
+    // JupyterLab replaces the whole object when a user sets any exclusion.
+    // Read the overrides.json defaults separately so unrelated URLs survive.
+    const defaults = settings.schema.properties?.excluded
+      ?.default as Policy['excluded'];
+
+    return (schema, data) => {
+      const { disabled, anonymous, sensitivity, excluded } = settings.composite;
+      if (override.disabled ?? disabled ?? true) {
+        return false;
+      }
+      const blocked =
+        override.excluded?.[schema] ??
+        settings.user.excluded?.[schema] ??
+        defaults?.[schema] ??
+        excluded?.[schema];
+      if (blocked) {
+        return false;
+      }
+
+      const level = data.level as IMetrics.Event.Level | undefined;
+      const anonymousOnly = override.anonymous ?? anonymous ?? true;
+      const ceiling = override.sensitivity ?? sensitivity ?? 'low';
+      return (
+        typeof level?.anonymous === 'boolean' &&
+        (level.anonymous || !anonymousOnly) &&
+        typeof level.sensitivity === 'string' &&
+        sensitivityRank[level.sensitivity] <= sensitivityRank[ceiling]
+      );
+    };
+  }
+
+  export async function forward(options: {
     stream: JupyterEvent.Stream;
-  }): Promise<void> => {
-    const { collector, filter, registrar, stream } = options;
+    collector: IMetrics.ICollector;
+    schemas: ReadonlySet<string>;
+    allows: Filter;
+    sources: IDisposable;
+  }): Promise<void> {
+    const { stream, collector, schemas, allows, sources } = options;
     for await (const event of stream) {
-      if (filter.disposed) {
+      if (sources.isDisposed) {
         return;
       }
-      if (registrar.has(event.schema_id) && check(event, filter)) {
-        try {
-          await collector.collect(event.schema_id, event as unknown as Event);
-        } catch (error) {
-          console.warn('metrics collector failed', error);
-        }
+      const { schema_id: schema } = event;
+      if (!schemas.has(schema) || !allows(schema, event)) {
+        continue;
+      }
+      try {
+        await collector.collect(
+          schema,
+          event as unknown as IMetrics.Event<unknown>
+        );
+      } catch {
+        // Collector errors may include the payload.
+        console.warn('Metrics collector failed.');
       }
     }
-  };
-
-  export function dispatch(options: {
-    collector: IMetrics.ICollector;
-    registrar: Map<string, unknown>;
-    settings: Settings;
-    stream: JupyterEvent.Stream;
-  }): IDisposable {
-    const { collector, registrar, settings, stream } = options;
-    const filter: Filter = {
-      anonymous: true,
-      disabled: false,
-      disposed: false,
-      excluded: {
-        [IMetrics.Event.CommandExecuted.SCHEMA]: false,
-        [IMetrics.Event.CurrentChanged.SCHEMA]: false,
-        [IMetrics.Event.NotebookKernelExecuted.SCHEMA]: false,
-        [IMetrics.Event.RuntimeError.SCHEMA]: false
-      },
-      sensitivity: 'low'
-    };
-    const dispatcher = initialize(filter, settings);
-    void proxy({ collector, filter, registrar, stream });
-    return dispatcher;
   }
 }

@@ -23,8 +23,8 @@ mismatch before continuing. [Jupyter Releaser guide](https://jupyter-releaser.re
 
 ## Trusted publishing setup
 
-Both registries trust the GitHub workflow `notebook-link/metrics` →
-`publish-release.yml` in the `release` environment. In GitHub, allow only the
+Configure both registries to trust the `publish-release.yml` workflow in
+`notebook-link/metrics` and the `release` environment. In GitHub, allow only the
 `main` branch to deploy to that environment. On npm, enable **Allow npm publish**
 for this publisher. [PyPI setup](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
 and [npm setup](https://docs.npmjs.com/trusted-publishers/).

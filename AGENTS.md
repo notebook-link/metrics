@@ -30,11 +30,11 @@ own `IMetrics.ICollector` without editing a broadcast or the dispatcher.
 
 ## Respect the collection policy
 
-The defaults in `schema/dispatcher.json` disable forwarding, allow only
+The defaults in `schema/dispatcher.json` disable broadcasts and forwarding, allow only
 anonymous events, and set a low sensitivity ceiling. Built-in broadcasts mark
-their payloads non-anonymous and high sensitivity. The dispatcher checks those
-labels when delivering to the frontend collector. By then the event has already
-entered Jupyter Events, where a server listener can observe it.
+their payloads non-anonymous and high sensitivity. The dispatcher checks the
+policy before calling `events.emit`, which sends data to Jupyter Server in
+JupyterLab. It also checks incoming events before calling the frontend collector.
 
 Preserve the precedence of schema defaults, then user settings, then deployment
 overrides from `PageConfig`. On Jupyter Server, `NOTEBOOK_METRICS_OVERRIDE`
