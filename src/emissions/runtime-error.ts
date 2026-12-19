@@ -27,24 +27,24 @@ export namespace RuntimeError {
    * @returns a disposable that stops broadcasting when disposed.
    */
   export function broadcast(emitter: IMetrics.Event.Emitter): IDisposable {
-    const errorHandler = (error: ErrorEvent) => {
+    const report = (metrics: RuntimeError) => {
       const data: IMetrics.Event<RuntimeError> = {
         level: { anonymous: false, sensitivity: 'high' },
-        metrics: { description: error.message, type: 'window-level error' },
+        metrics,
         timestamp: new Date().toISOString()
       };
       void emitter.emit({ data, schema_id: SCHEMA, version: VERSION });
     };
-    const rejectionHandler = (error: PromiseRejectionEvent) => {
-      const data: IMetrics.Event<RuntimeError> = {
-        level: { anonymous: false, sensitivity: 'high' },
-        metrics: {
-          description: error.reason.message ?? 'onunhandledrejection',
-          type: 'window-level unhandled rejection'
-        },
-        timestamp: new Date().toISOString()
-      };
-      void emitter.emit({ data, schema_id: SCHEMA, version: VERSION });
+    const errorHandler = ({ message }: ErrorEvent) => {
+      report({ type: 'window-level error', description: message });
+    };
+    const rejectionHandler = ({ reason }: PromiseRejectionEvent) => {
+      const message = reason?.message;
+      report({
+        type: 'window-level unhandled rejection',
+        description:
+          typeof message === 'string' ? message : 'onunhandledrejection'
+      });
     };
     window.addEventListener('error', errorHandler);
     window.addEventListener('unhandledrejection', rejectionHandler);

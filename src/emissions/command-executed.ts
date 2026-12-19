@@ -47,7 +47,7 @@ export namespace CommandExecuted {
       const data: IMetrics.Event<CommandExecuted> = {
         level: { anonymous: false, sensitivity: 'high' },
         metrics: {
-          args: args as unknown as any,
+          args: args as JSONObject,
           command: id,
           label: commands.label(id, args) || commands.caption(id, args)
         },

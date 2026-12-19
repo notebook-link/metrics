@@ -1,54 +1,60 @@
 {
   "jupyter.lab.shortcuts": [],
   "title": "notebook-metrics",
-  "description": "notebook-metrics settings, ignored if page config is set to override",
+  "description": "Controls broadcasts to Jupyter Events and delivery to the frontend collector. Page config takes precedence for the settings it specifies.",
   "type": "object",
   "properties": {
     "disabled": {
-      "title": "Emit nothing",
-      "description": "Ignored if page config overrides are present",
+      "title": "Disable metrics",
+      "description": "Block all metrics broadcasts and frontend collection.",
       "default": true,
       "type": "boolean"
     },
     "anonymous": {
-      "title": "Anonymous data emissions only",
-      "description": "Ignored if page config overrides are present or if emissions are disabled",
+      "title": "Anonymous events only",
+      "description": "Allow only events marked anonymous.",
       "default": true,
       "type": "boolean"
     },
     "sensitivity": {
-      "title": "Sensitivity level of emissions",
-      "description": "Ignored if page config overrides are present or if emissions are disabled",
-      "enum": ["high", "moderate", "low"],
+      "title": "Maximum sensitivity",
+      "description": "Highest sensitivity level to allow.",
+      "type": "string",
+      "oneOf": [
+        { "const": "high", "title": "High" },
+        { "const": "moderate", "title": "Moderate" },
+        { "const": "low", "title": "Low" }
+      ],
       "default": "low"
     },
     "excluded": {
-      "title": "Excluded emissions",
-      "description": "Full schema URLs to exclude, ignored if page config overrides are present or if emissions are disabled",
+      "title": "Excluded events",
+      "description": "Block the selected event schemas.",
       "type": "object",
+      "default": {},
       "properties": {
         "https://schema.notebook.link/metrics/command-executed/v1": {
           "type": "boolean",
           "default": false,
-          "title": "Exclude command executed emissions"
+          "title": "Command executions"
         },
         "https://schema.notebook.link/metrics/current-changed/v1": {
           "type": "boolean",
           "default": false,
-          "title": "Exclude current activity changed emissions"
+          "title": "Active widget changes"
         },
         "https://schema.notebook.link/metrics/notebook-kernel-executed/v1": {
           "type": "boolean",
           "default": false,
-          "title": "Exclude notebook kernel executed emissions"
+          "title": "Notebook cell executions"
         },
         "https://schema.notebook.link/metrics/runtime-error/v1": {
           "type": "boolean",
           "default": false,
-          "title": "Exclude frontend runtime error emissions"
+          "title": "Browser runtime errors"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": { "type": "boolean" }
     }
   },
   "additionalProperties": false

@@ -1,5 +1,10 @@
 [build-system]
-requires = ["hatchling>=1.5.0", "jupyterlab>=4.0.0,<5", "hatch-nodejs-version>=0.3.2"]
+requires = [
+    "hatchling>=1.5.0",
+    "hatch-nodejs-version>=0.3.2",
+    # Python 3.9 can install the prebuilt assets shipped in the sdist.
+    "jupyter-builder>=1.0.0; python_version >= '3.10'",
+]
 build-backend = "hatchling.build"
 
 [project]
@@ -75,11 +80,11 @@ source_dir = "src"
 build_dir = "notebook_metrics/labextension"
 
 [tool.jupyter-releaser.options]
-version_cmd = "hatch version"
+version_cmd = "npm --no-git-tag-version version"
 
 [tool.jupyter-releaser.hooks]
 before-build-npm = [
-    "python -m pip install 'jupyterlab>=4.0.0,<5'",
+    "python -m pip install 'jupyter-builder>=1.0.0'",
     "jlpm",
     "jlpm build:prod"
 ]
@@ -87,3 +92,21 @@ before-build-python = ["jlpm clean:all"]
 
 [tool.check-wheel-contents]
 ignore = ["W002"]
+
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["osx-arm64"]
+
+[tool.pixi.pypi-dependencies]
+notebook-metrics = { path = ".", editable = true }
+
+[tool.pixi.environments]
+default = { solve-group = "default" }
+test = { features = ["test"], solve-group = "default" }
+
+[tool.pixi.tasks]
+
+[tool.pixi.dependencies]
+jupyter-builder = ">=1.0.0"
+jupyterlab = ">=4.6.6,<5"
+nodejs = "24.*"

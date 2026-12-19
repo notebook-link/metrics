@@ -18,9 +18,9 @@ properties:
       anonymous:
         type: boolean
         default: false
-      required:
-        - anonymous
-        - sensitivity
+    required:
+      - anonymous
+      - sensitivity
   metrics:
     type: object
     properties:
